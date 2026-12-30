@@ -25,7 +25,7 @@ type GitHub = ReturnType<typeof createGitHubClient>;
 type StoredPhone = {
   id: string; codespace_name: string; state: string; state_detail: string | null;
   retention_min: number; last_started_at: string | null; last_stopped_at: string | null;
-  cores: number | null; machine: string; idle_timeout_min: number; provider_idle_min?: number | null; device_preset?: string; play_store?: number;
+  cores: number | null; machine: string; idle_timeout_min: number; provider_idle_min?: number | null; device_preset?: string; play_store?: number; sim_number?: string | null;
   retention_at: string | null;
   stop_reason: string | null; location: string | null;
   android_state: string; android_error: string | null;
@@ -60,7 +60,7 @@ export function createPhoneService({ database, github, clock = Date.now, maxPhon
   userLockWaitMs?: number;
   /** Installs the emulator and runner in an Available codespace. Without it, phones stay booting. */
   /** Starts or checks phone setup. "working" means: ask again later. */
-  setup?: ((userId: number, codespaceName: string, preset?: string, playStore?: boolean) => Promise<"ready" | "working" | SetupResult>) & {
+  setup?: ((userId: number, codespaceName: string, preset?: string, playStore?: boolean, simNumber?: string | null) => Promise<"ready" | "working" | SetupResult>) & {
     /** True when the runner already answers with current scripts, so setup over SSH can be skipped. */
     quickCheck?: (userId: number, codespaceName: string, waitMs?: number) => Promise<boolean>;
   };
@@ -248,12 +248,14 @@ export function createPhoneService({ database, github, clock = Date.now, maxPhon
       let wake = false;
       let preset = DEFAULT_DEVICE_PRESET;
       let playStore = false;
+      let simNumber: string | null = null;
       const attempt = await transaction(database, async queries => {
         const current = await phone(userId, id, queries);
         if (current.state !== "booting" || current.codespace_name !== codespaceName) return;
         wake = current.last_stopped_at !== null;
         preset = current.device_preset ?? DEFAULT_DEVICE_PRESET;
         playStore = current.play_store === 1;
+        simNumber = current.sim_number ?? null;
         const saved = (await queries.execute({ sql: "SELECT attempt, retry_at, failed FROM phone_setup_attempts WHERE phone_id = ?", args: [id] })).rows[0];
         if (!chained && Number(saved?.retry_at ?? 0) > clock()) return;
         const next = Number(saved?.attempt ?? 0) + 1;
@@ -273,7 +275,7 @@ export function createPhoneService({ database, github, clock = Date.now, maxPhon
         status = await diagnostics.scope(operationId, () => measure("setup_check", async () => {
           // A runner that autostart.sh started answers without SSH; skip the SSH connect.
           if (await setup.quickCheck?.(userId, codespaceName, wake ? WAKE_CHECK_MS : 0)) return "ready";
-          const result = await setup(userId, codespaceName, preset, playStore);
+          const result = await setup(userId, codespaceName, preset, playStore, simNumber);
           const state = typeof result === "string" ? result : result.state;
           if (state === "failed") throw new Error("Phone setup failed.");
           return state;

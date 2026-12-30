@@ -20,6 +20,7 @@ import { AGENT_DELETE_PHONE_MESSAGE, AGENT_SETTINGS_MESSAGE } from "../../lib/au
 import { countAction } from "../../lib/diagnostics/api-usage-route";
 import { PhoneStateError } from "../../lib/phone/phone-errors";
 import { findPhone } from "../../lib/phone/phones";
+import { runnerRequest } from "../../lib/phone/phone-runner";
 import { failedToStart } from "../../lib/phone/failed-start";
 import { recordAgentPhoneDeletion } from "../../lib/data/phone-deletions";
 
@@ -95,8 +96,17 @@ export async function mutatePhone(_previous: MutationResult, form: FormData): Pr
         if (number === undefined) throw new PhoneInputError("أدخل رقمًا من 7 إلى 15 رقمًا، ويمكن أن يبدأ بـ +.");
         const changed = await asyncDb().execute({ sql: "UPDATE phones SET sim_number = ? WHERE user_id = ? AND id = ? AND state != 'deleted'", args: [number, user.id, id] });
         if (!changed.rowsAffected) throw new PhoneInputError("الهاتف غير موجود.");
+        // Best effort: write phone.env in the codespace now, while the runner can be reached,
+        // so autostart's early boot reads the new number before POST /boot joins it. A stopped
+        // phone cannot be reached; setup writes the same file, and the save itself never fails.
+        try {
+          await Promise.race([
+            runnerRequest(user.id, id, "/settings", { phoneNumber: number }).then(r => r.body?.cancel()),
+            new Promise(resolve => setTimeout(resolve, 5_000).unref?.()),
+          ]);
+        } catch {}
         message = number
-          ? "حُفظ الرقم. سيظهر داخل Android عند إقلاعه التالي: أوقف الهاتف وشغّله، وكرّر مرة أخرى إن لم يظهر."
+          ? "حُفظ الرقم. سيظهر داخل Android عند إقلاعه التالي: أوقف الهاتف ثم شغّله مرة واحدة."
           : "حُذف الرقم المخصص. سيرجع الرقم الافتراضي عند إقلاع Android التالي بعد إيقاف وتشغيل.";
       }
     } else if (operation === "delete") {

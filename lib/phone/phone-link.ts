@@ -45,7 +45,7 @@ function safeErrorText(error: unknown, secret = "") {
  * (or the "still booting" check) is saved. Android keeps booting; the next sync joins the boot.
  */
 const BOOT_REQUEST_MS = process.env.VERCEL ? 240_000 : 1_200_000;
-export type RunnerPath = "/health" | "/boot" | "/stop" | "/screenshot" | "/ui" | "/talkback" | "/tap" | "/key" | "/agent-device-info" | "/direct/revoke";
+export type RunnerPath = "/health" | "/boot" | "/settings" | "/stop" | "/screenshot" | "/ui" | "/talkback" | "/tap" | "/key" | "/agent-device-info" | "/direct/revoke";
 export type LinksPath = "/links" | "/links/remove" | "/net-check" | "/link-hints" | "/egress" | "/egress/check"
   | "/system" | "/system/writable" | "/system/cert" | "/system/cert/remove";
 export type AppsPath = "/apps" | "/apps/open" | "/app-installs" | `/app-installs/${string}` | "/file-fetches" | `/file-fetches/${string}`;

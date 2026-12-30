@@ -174,7 +174,9 @@ if [ -z "${EMULY_PHONE_NUMBER:-}" ] && [ -f "$PHONE_ENV" ]; then
   # shellcheck disable=SC1090
   source "$PHONE_ENV"
 fi
-if printf '%s' "${EMULY_PHONE_NUMBER:-}" | grep -Eq '^\+?[0-9]{7,15}$'; then
+# Digits only for the emulator flag: a leading + is display form, not modem form.
+EMULY_PHONE_NUMBER="${EMULY_PHONE_NUMBER#+}"
+if printf '%s' "${EMULY_PHONE_NUMBER:-}" | grep -Eq '^[0-9]{7,15}$'; then
   flags+=(-phone-number "$EMULY_PHONE_NUMBER")
   echo "phone number: set"
 fi

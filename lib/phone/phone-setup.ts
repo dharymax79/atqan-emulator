@@ -64,13 +64,16 @@ touch .failed
  * EMULY_WORKING while setup runs (and starts setup when nothing runs), and
  * exits 1 with a fixed failure marker after a failed run, allowing a later retry.
  */
-export function setupScript(cursor = 0, preset = DEFAULT_DEVICE_PRESET, directKey?: string, eventsFile?: string, runnerKey?: string, playStore = false) {
+export function setupScript(cursor = 0, preset = DEFAULT_DEVICE_PRESET, directKey?: string, eventsFile?: string, runnerKey?: string, playStore = false, simNumber?: string | null) {
   const root = join(process.cwd(), "phone");
   // Windows checkouts and editors can add CRLF; bash on the codespace rejects it.
   const files: [string, string][] = [...FILES.map(file => [file, Buffer.from(readFileSync(join(/* turbopackIgnore: true */ root, file), "utf8").replace(/\r\n/g, "\n")).toString("base64")] as [string, string]),
     ["runner/ws.cjs", readFileSync(join(process.cwd(), "node_modules/next/dist/compiled/ws/index.js")).toString("base64")],
     ["runner/ws.LICENSE", readFileSync(join(process.cwd(), "node_modules/next/dist/compiled/ws/LICENSE")).toString("base64")],
     ["device.env", Buffer.from(deviceEnv(preset, playStore)).toString("base64")],
+    // The SIM number for autostart's early boot (boot.sh reads phone.env before POST /boot).
+    // Digits only, validated shape only; anything else writes an empty value (default number).
+    ["phone.env", Buffer.from(`EMULY_PHONE_NUMBER=${typeof simNumber === "string" && /^\+?\d{7,15}$/.test(simNumber) ? simNumber.replace(/^\+/, "") : ""}\n`).toString("base64")],
     ["run.sh", Buffer.from(RUN.replace('builtin cd', `export EMULY_DIAGNOSTICS=${diagnosticOperation() ? "1" : "0"}\nexport PH_OPERATION_ID=${diagnosticOperation() ?? "disabled"}\n${agentDeviceExport()}\nbuiltin cd`)).toString("base64")]];
   const writes = files.map(([file, body]) => `mkdir -p "$(dirname "${file}")"\necho '${body}' | base64 -d > "${file}"`);
   const hash = scriptsVersion();
@@ -220,13 +223,13 @@ export function createPhoneSetup({ token, exec = codespaceExec }: {
       return health && typeof health === "object" ? health as RunnerHealth : null;
     } catch { return null; }
   }
-  return Object.assign(async function setupPhone(userId: number, codespaceName: string, preset = DEFAULT_DEVICE_PRESET, playStore = false): Promise<SetupResult> {
+  return Object.assign(async function setupPhone(userId: number, codespaceName: string, preset = DEFAULT_DEVICE_PRESET, playStore = false, simNumber?: string | null): Promise<SetupResult> {
     const secret = await measure("credential_lookup", () => token(userId));
     const runnerKey = runnerSecret(codespaceName);
     const events = runnerEventsFile(codespaceName, { baseUrl: process.env.EMULY_BASE_URL, secret: env.tokenKeys[0], bypass: runnerEventsBypass() });
     let result;
     try {
-      result = await exec({ token: secret, codespaceName, command: "bash --noprofile --norc -s", stdin: setupScript(await progressCursor(), preset, directKeyFile(codespaceName), events, runnerKey, playStore), timeoutMs: 90_000, outputLimit: 32768 });
+      result = await exec({ token: secret, codespaceName, command: "bash --noprofile --norc -s", stdin: setupScript(await progressCursor(), preset, directKeyFile(codespaceName), events, runnerKey, playStore, simNumber), timeoutMs: 90_000, outputLimit: 32768 });
     } catch (error) {
       throw new PhoneSetupError("Could not reach the codespace. Emuly will retry setup.");
     }

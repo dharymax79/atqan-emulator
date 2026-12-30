@@ -112,3 +112,16 @@ test("setup writes .runner-key with umask 077 when given a key and removes it ot
   assert.ok(without.includes("rm -f .runner-key"));
   assert.ok(!without.includes(".runner-key.next"));
 });
+
+test("setup writes phone.env with the SIM number as digits for autostart's early boot", () => {
+  const script = execFileSync(process.execPath, ["--conditions=react-server", ...transform,
+    "--input-type=module", "--eval", `
+      const { setupScript } = await import(process.argv[1]);
+      process.stdout.write(setupScript(0, undefined, undefined, undefined, undefined, false, "+967775699852"));
+    `, pathToFileURL(resolve("lib/phone/phone-setup.ts")).href], {
+    encoding: "utf8", timeout: 10_000, maxBuffer: 2 * 1024 * 1024,
+  });
+  const match = script.match(/echo '([A-Za-z0-9+/=]+)' \| base64 -d > "phone\.env"/);
+  assert.ok(match, "phone.env write present");
+  assert.equal(Buffer.from(match[1], "base64").toString(), "EMULY_PHONE_NUMBER=967775699852\n");
+});

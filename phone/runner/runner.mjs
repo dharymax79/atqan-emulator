@@ -493,6 +493,15 @@ const talkback = createTalkback({ adb, adbPath: ADB, espeakApk: join(ROOT, "runn
   // A recording keeps the log reader alive, so its subtitles get the lines that adb taps make too.
   keepReading: () => recorder.recording() });
 
+/** The SIM number as emulator digits (no leading +: -phone-number examples are digits only).
+    Only the validated shape is ever written to phone.env or passed to boot.sh. */
+function simDigits(value) {
+  return typeof value === "string" && /^\+?\d{7,15}$/.test(value) ? value.replace(/^\+/, "") : "";
+}
+async function writePhoneEnv(phoneNumber) {
+  await writeFile(join(ROOT, "phone.env"), `EMULY_PHONE_NUMBER=${simDigits(phoneNumber)}\n`).catch(() => {});
+}
+
 const routes = {
   "GET /health": async () => ({ ok: true, version: RUNNER_VERSION, key: await runnerKey.fingerprint(), scripts: SCRIPTS_VERSION, capabilities: ["appsInventory", "apkUpload", "urlInstall", "appLaunch", "clipboard", "adbPassthrough", "adbFiles", "unicodeText", "links", "netCheck", "sharedStream", "directStream", "agentStream", "directUpload", "directChunk", "pushEvents", "frameGrid", "recordingTimeline", "screenshotScale", "fileFetch", "uiTree", "egress", "appReset", "systemWrite", "talkback"], play_store: await playStoreImage(), avd: "t", api_level: 36, booted: await booted(), ...await hostInfo.fields(), ...(bootNote ? { boot_note: bootNote } : {}),
     busy: { viewers: scrcpy.viewers(), links: links.count(), work: requestsInFlight + lifecycleWork + fetches.active() + (adbBusy ? 1 : 0) + (boot || stopping ? 1 : 0),
@@ -511,8 +520,8 @@ const routes = {
       // The SIM number Android reports (emulator -phone-number, boot.sh). The server sends the
       // saved value on every boot; phone.env keeps it for autostart's early boot, which runs
       // before this call. Only the validated shape is written, never raw input.
-      const simNumber = typeof phoneNumber === "string" && /^\+?\d{7,15}$/.test(phoneNumber) ? phoneNumber : "";
-      await writeFile(join(ROOT, "phone.env"), `EMULY_PHONE_NUMBER=${simNumber}\n`).catch(() => {});
+      const simNumber = simDigits(phoneNumber);
+      await writePhoneEnv(phoneNumber);
       await run("bash", [join(ROOT, "scripts", "boot.sh")], { timeout: 600000,
         env: { ...process.env, EMULY_PHONE_NUMBER: simNumber, EMULY_DIAGNOSTICS: operation ? "1" : "0",
         // Emuly sends true only when a person started the phone from the dashboard (boot.sh, empty home screen check).
@@ -539,6 +548,15 @@ const routes = {
       return { booted: await booted(), seconds: Math.round((Date.now() - start) / 1000), ...(bootNote ? { note: bootNote } : {}) };
     }).then(result => { pushBoot(result.booted); return result; }, error => { pushBoot(false); throw error; })
       .finally(() => { boot = undefined; });
+  },
+
+  // POST /settings: the user saved the SIM number while the phone runs. -phone-number only
+  // counts at emulator start, and autostart's early boot reads phone.env before POST /boot,
+  // so write the file now: the next stop/start cold boot picks the new number up first try.
+  // Best effort only; it never restarts or disturbs the running Android.
+  "POST /settings": async ({ phoneNumber } = {}) => {
+    await writePhoneEnv(phoneNumber);
+    return { ok: true };
   },
 
   // GitHub's port forward ends a request after about 100 s, but stop.sh may wait 120 s for qemu.
