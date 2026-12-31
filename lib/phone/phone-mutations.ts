@@ -9,7 +9,7 @@ import { DEFAULT_DEVICE_PRESET, devicePreset } from "../shared/device-presets.ts
 import { PROVIDER_IDLE_MIN, validIdle } from "../shared/idle.ts";
 import { randomBytes } from "node:crypto";
 import { transaction, type DatabaseQueries } from "../data/async-database.ts";
-import { finishBoot, parseBootNote, type BootNote } from "./boot-finish.ts";
+import { finishBoot, parseBootNote, parseSimApplied, type BootNote } from "./boot-finish.ts";
 import { GitHubError, type Codespace, type createGitHubClient } from "../github/github.ts";
 import { assertMutationRate } from "../data/rate-limit.ts";
 import { emitEvent, type EventEmitter } from "../data/events.ts";
@@ -170,6 +170,7 @@ export function createPhoneService({ database, github, clock = Date.now, maxPhon
       if (codespaceName) warming = warmDirect?.(userId, codespaceName, started).catch(error => logError("direct_port_warm", error));
       let booted = false;
       let note: BootNote | undefined;
+      let simApplied: "set" | "default" | undefined;
       let runnerAlive = false;
       // True when the runner answered /boot. Its answer is final; only a broken call may still be booting.
       let answered = false;
@@ -183,6 +184,7 @@ export function createPhoneService({ database, github, clock = Date.now, maxPhon
           });
           answered = true;
           note = parseBootNote(reply.note);
+          simApplied = parseSimApplied(reply.sim_applied);
           if (reply.booted !== true) throw Object.assign(new Error("Android boot was not confirmed."),
             { diagnosticCode: result.ok ? "boot_not_confirmed" : "runner_error" });
         }));
@@ -202,6 +204,7 @@ export function createPhoneService({ database, github, clock = Date.now, maxPhon
           const health = await (await runner(userId, id, "/health")).json();
           booted = health.booted === true;
           note = parseBootNote(health.boot_note);
+          simApplied = parseSimApplied(health.sim_applied);
           runnerAlive = true;
           if (booted) console.warn(`[boot] ${id}: /health shows Android ready after a failed /boot`);
         } catch (healthError) {
@@ -215,7 +218,7 @@ export function createPhoneService({ database, github, clock = Date.now, maxPhon
         return;
       }
       // A runner push event (runner-events.ts) may have ended this boot first; "already" is the same result.
-      const ended = await finishBoot(database, { userId, id, attempt: started, booted, firstStarted, note }, clock(), redact);
+      const ended = await finishBoot(database, { userId, id, attempt: started, booted, firstStarted, note, simApplied }, clock(), redact);
       const changed = ended !== "stale";
       void diagnostics.finish(operationId, changed ? booted ? "succeeded" : "failed" : "cancelled");
     } finally {

@@ -21,6 +21,9 @@ export function bootNoteView(value: unknown) {
   const note = parseBootNote(value);
   return note ? { boot_note: { code: note, message: BOOT_NOTE_MESSAGES[note] } } : {};
 }
+export function parseSimApplied(value: unknown): "set" | "default" | undefined {
+  return value === "set" || value === "default" ? value : undefined;
+}
 export function parseBootNote(value: unknown): BootNote | undefined {
   return BOOT_NOTES.includes(value as BootNote) ? value as BootNote : undefined;
 }
@@ -35,6 +38,8 @@ export type BootOutcome = {
   firstStarted?: string;
   /** From the runner; written as its own event so users and agents see why the boot took longer. */
   note?: BootNote;
+  /** From the runner: did this launch carry the saved SIM number ("set") or the default? */
+  simApplied?: "set" | "default";
 };
 
 /**
@@ -64,6 +69,16 @@ export async function finishBoot(database: Client, outcome: BootOutcome, now: nu
         args: [userId, id, new Date(now).toISOString(), booted ? "step" : "error", redact(message)] });
       if (outcome.note) await queries.execute({ sql: "INSERT INTO events (user_id, phone_id, ts, kind, message) VALUES (?, ?, ?, ?, ?)",
         args: [userId, id, new Date(now).toISOString(), outcome.note === "restarted" ? "step" : "error", BOOT_NOTE_MESSAGES[outcome.note]] });
+      // SIM diagnostic: only when the user saved a number, say whether this boot carried it.
+      if (booted && outcome.simApplied) {
+        const saved = (await queries.execute({ sql: "SELECT sim_number FROM phones WHERE user_id = ? AND id = ?", args: [userId, id] })).rows[0];
+        if (typeof saved?.sim_number === "string" && saved.sim_number) {
+          const applied = outcome.simApplied === "set";
+          await queries.execute({ sql: "INSERT INTO events (user_id, phone_id, ts, kind, message) VALUES (?, ?, ?, ?, ?)",
+            args: [userId, id, new Date(now).toISOString(), applied ? "step" : "error",
+              applied ? "رقم SIM المحفوظ طُبّق في هذا الإقلاع." : "رقم SIM المحفوظ لم يصل إلى هذا الإقلاع؛ Android يعرض الرقم الافتراضي."] });
+        }
+      }
       return "applied";
     }
     const row = (await queries.execute({ sql: "SELECT 1 FROM phones WHERE user_id = ? AND id = ? AND android_state = ? AND android_started_at = ?",

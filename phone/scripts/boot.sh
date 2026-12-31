@@ -176,9 +176,15 @@ if [ -z "${EMULY_PHONE_NUMBER:-}" ] && [ -f "$PHONE_ENV" ]; then
 fi
 # Digits only for the emulator flag: a leading + is display form, not modem form.
 EMULY_PHONE_NUMBER="${EMULY_PHONE_NUMBER#+}"
+# Diagnostic marker (runner reads it after boot): did this launch carry a saved SIM number?
+# Written only on the launch path; a join keeps the marker of the boot that started qemu.
+SIM_APPLIED="$(dirname "$0")/../.sim-applied"
 if printf '%s' "${EMULY_PHONE_NUMBER:-}" | grep -Eq '^[0-9]{7,15}$'; then
   flags+=(-phone-number "$EMULY_PHONE_NUMBER")
   echo "phone number: set"
+  echo set > "$SIM_APPLIED" 2>/dev/null || true
+else
+  echo default > "$SIM_APPLIED" 2>/dev/null || true
 fi
 if [ "$MODE" = "resume" ]; then
   echo "note: resume requested; every boot is cold (issue #15)"

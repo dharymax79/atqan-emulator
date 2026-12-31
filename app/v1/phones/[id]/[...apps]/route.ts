@@ -36,7 +36,7 @@ const handle = createPhoneAppsApi({ user: getUser, phone: findPhone, action: rec
   const work = withLease(asyncDb(), `setup:${id}`, async () => {
     const phone = (await findPhone(userId, id));
     if (!phone) throw new Error("Phone not found");
-    const result = await setup(userId, phone.codespace_name);
+    const result = await setup(userId, phone.codespace_name, phone.device_preset, phone.play_store === 1, phone.sim_number ?? null);
     const status = result.state;
     if (status === "failed") throw new Error("Phone setup failed. Try again.");
     capabilities.forget(userId, id);

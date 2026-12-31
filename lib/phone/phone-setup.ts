@@ -72,8 +72,10 @@ export function setupScript(cursor = 0, preset = DEFAULT_DEVICE_PRESET, directKe
     ["runner/ws.LICENSE", readFileSync(join(process.cwd(), "node_modules/next/dist/compiled/ws/LICENSE")).toString("base64")],
     ["device.env", Buffer.from(deviceEnv(preset, playStore)).toString("base64")],
     // The SIM number for autostart's early boot (boot.sh reads phone.env before POST /boot).
-    // Digits only, validated shape only; anything else writes an empty value (default number).
-    ["phone.env", Buffer.from(`EMULY_PHONE_NUMBER=${typeof simNumber === "string" && /^\+?\d{7,15}$/.test(simNumber) ? simNumber.replace(/^\+/, "") : ""}\n`).toString("base64")],
+    // Digits only, validated shape only; null/invalid writes an empty value (default number).
+    // Undefined means the caller does not know the saved number (runner update, apps upgrade):
+    // leave phone.env untouched instead of wiping the number the user saved.
+    ...(simNumber === undefined ? [] : [["phone.env", Buffer.from(`EMULY_PHONE_NUMBER=${typeof simNumber === "string" && /^\+?\d{7,15}$/.test(simNumber) ? simNumber.replace(/^\+/, "") : ""}\n`).toString("base64")] as [string, string]]),
     ["run.sh", Buffer.from(RUN.replace('builtin cd', `export EMULY_DIAGNOSTICS=${diagnosticOperation() ? "1" : "0"}\nexport PH_OPERATION_ID=${diagnosticOperation() ?? "disabled"}\n${agentDeviceExport()}\nbuiltin cd`)).toString("base64")]];
   const writes = files.map(([file, body]) => `mkdir -p "$(dirname "${file}")"\necho '${body}' | base64 -d > "${file}"`);
   const hash = scriptsVersion();

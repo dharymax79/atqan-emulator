@@ -459,8 +459,15 @@ async function readBootNote() {
   const text = (await readFile(join(ROOT, ".boot-note"), "utf8").catch(() => "")).trim();
   return BOOT_NOTES.includes(text) ? text : undefined;
 }
+// Did the last emulator launch carry the saved SIM number? boot.sh writes .sim-applied
+// ("set" | "default") on its launch path; a join keeps the launching boot's marker.
+let simApplied;
+async function readSimApplied() {
+  const text = (await readFile(join(ROOT, ".sim-applied"), "utf8").catch(() => "")).trim();
+  return text === "set" || text === "default" ? text : undefined;
+}
 function pushBoot(ok) {
-  if (bootAttempt) void events.send(ok ? "boot.ready" : "boot.failed", { attempt: bootAttempt, ...(bootNote ? { note: bootNote } : {}) });
+  if (bootAttempt) void events.send(ok ? "boot.ready" : "boot.failed", { attempt: bootAttempt, ...(bootNote ? { note: bootNote } : {}), ...(simApplied ? { sim_applied: simApplied } : {}) });
 }
 
 const SCREENSHOT_REUSE_MS = 1_000;
@@ -503,7 +510,7 @@ async function writePhoneEnv(phoneNumber) {
 }
 
 const routes = {
-  "GET /health": async () => ({ ok: true, version: RUNNER_VERSION, key: await runnerKey.fingerprint(), scripts: SCRIPTS_VERSION, capabilities: ["appsInventory", "apkUpload", "urlInstall", "appLaunch", "clipboard", "adbPassthrough", "adbFiles", "unicodeText", "links", "netCheck", "sharedStream", "directStream", "agentStream", "directUpload", "directChunk", "pushEvents", "frameGrid", "recordingTimeline", "screenshotScale", "fileFetch", "uiTree", "egress", "appReset", "systemWrite", "talkback"], play_store: await playStoreImage(), avd: "t", api_level: 36, booted: await booted(), ...await hostInfo.fields(), ...(bootNote ? { boot_note: bootNote } : {}),
+  "GET /health": async () => ({ ok: true, version: RUNNER_VERSION, key: await runnerKey.fingerprint(), scripts: SCRIPTS_VERSION, capabilities: ["appsInventory", "apkUpload", "urlInstall", "appLaunch", "clipboard", "adbPassthrough", "adbFiles", "unicodeText", "links", "netCheck", "sharedStream", "directStream", "agentStream", "directUpload", "directChunk", "pushEvents", "frameGrid", "recordingTimeline", "screenshotScale", "fileFetch", "uiTree", "egress", "appReset", "systemWrite", "talkback"], play_store: await playStoreImage(), avd: "t", api_level: 36, booted: await booted(), ...await hostInfo.fields(), ...(bootNote ? { boot_note: bootNote } : {}), ...(simApplied ? { sim_applied: simApplied } : {}),
     busy: { viewers: scrcpy.viewers(), links: links.count(), work: requestsInFlight + lifecycleWork + fetches.active() + (adbBusy ? 1 : 0) + (boot || stopping ? 1 : 0),
       idle_ms: Date.now() - lastRequestAt } }),
 
@@ -527,6 +534,7 @@ const routes = {
         // Emuly sends true only when a person started the phone from the dashboard (boot.sh, empty home screen check).
         EMULY_REPAIR_HOME: repairHome === true ? "1" : "0", PH_OPERATION_ID: operation ?? "disabled" } });
       bootNote = await readBootNote();
+      simApplied = await readSimApplied();
       // Device name sync: Android reports sdk_gphone64_x86_64 until device_name is set, and
       // sign-in alerts (e.g. Google) show it. Apply the user's phone name after boot.
       // Best effort only: a bad name or a failed adb call never fails the boot.
@@ -545,7 +553,7 @@ const routes = {
       await applyUdpRules().catch(() => {});
       // Saved CA certs live in a tmpfs on the phone, so each boot puts them back (system-write.mjs).
       await system.apply().catch(error => console.log(`system: CA certs not applied: ${error.status ? error.message : "error"}`));
-      return { booted: await booted(), seconds: Math.round((Date.now() - start) / 1000), ...(bootNote ? { note: bootNote } : {}) };
+      return { booted: await booted(), seconds: Math.round((Date.now() - start) / 1000), ...(bootNote ? { note: bootNote } : {}), ...(simApplied ? { sim_applied: simApplied } : {}) };
     }).then(result => { pushBoot(result.booted); return result; }, error => { pushBoot(false); throw error; })
       .finally(() => { boot = undefined; });
   },

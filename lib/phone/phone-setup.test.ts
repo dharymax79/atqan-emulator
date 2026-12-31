@@ -125,3 +125,14 @@ test("setup writes phone.env with the SIM number as digits for autostart's early
   assert.ok(match, "phone.env write present");
   assert.equal(Buffer.from(match[1], "base64").toString(), "EMULY_PHONE_NUMBER=967775699852\n");
 });
+
+test("setup without a known SIM number leaves phone.env untouched instead of wiping it", () => {
+  const script = execFileSync(process.execPath, ["--conditions=react-server", ...transform,
+    "--input-type=module", "--eval", `
+      const { setupScript } = await import(process.argv[1]);
+      process.stdout.write(setupScript());
+    `, pathToFileURL(resolve("lib/phone/phone-setup.ts")).href], {
+    encoding: "utf8", timeout: 10_000, maxBuffer: 2 * 1024 * 1024,
+  });
+  assert.ok(!script.includes('> "phone.env"'), "no phone.env write when simNumber is undefined");
+});
